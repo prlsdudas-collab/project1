@@ -7,19 +7,39 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from google import genai
+from google.genai import types
 from openai import AsyncOpenAI
+
 from .agents import AGENTS, COORDINATOR_PROMPT, route_by_keywords
+
 
 class ConfigurationError(RuntimeError):
     pass
+
 
 class AgentHub:
     def __init__(self, db_path: str | None = None):
         self.db_path = db_path or os.getenv("STRUCTLAB_DB_PATH", "./data/agent_hub.sqlite3")
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
-        self.model = os.getenv("STRUCTLAB_MODEL", "gpt-4.1-mini")
-        key = os.getenv("OPENAI_API_KEY")
-        self.client = AsyncOpenAI(api_key=key) if key else None
+        self.provider = os.getenv("AI_PROVIDER", "gemini").strip().lower()
+        self.client: Any = None
+
+        if self.provider == "gemini":
+            key = os.getenv("GEMINI_API_KEY")
+            self.model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+            if key:
+                self.client = genai.Client(api_key=key)
+        elif self.provider == "openai":
+            key = os.getenv("OPENAI_API_KEY")
+            self.model = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
+            if key:
+                self.client = AsyncOpenAI(api_key=key)
+        else:
+            raise ConfigurationError(
+                "AI_PROVIDER debe ser 'gemini' u 'openai'."
+            )
+
         self._init_db()
 
     def _connect(self):
@@ -34,17 +54,40 @@ class AgentHub:
 
     async def _ask(self, system: str, prompt: str, json_mode: bool = False) -> str:
         if self.client is None:
-            raise ConfigurationError("Falta OPENAI_API_KEY. Configurá la clave del proveedor en el servidor.")
+            variable = "GEMINI_API_KEY" if self.provider == "gemini" else "OPENAI_API_KEY"
+            raise ConfigurationError(
+                f"Falta {variable}. Configurá la clave del proveedor en Render."
+            )
+
+        if self.provider == "gemini":
+            config: dict[str, Any] = {
+                "system_instruction": system,
+                "temperature": 0.3,
+            }
+            if json_mode:
+                config["response_mime_type"] = "application/json"
+            response = await self.client.aio.models.generate_content(
+                model=self.model,
+                contents=prompt,
+                config=types.GenerateContentConfig(**config),
+            )
+            return response.text or ""
+
         kwargs: dict[str, Any] = {
             "model": self.model,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
         }
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
         response = await self.client.chat.completions.create(**kwargs)
         return response.choices[0].message.content or ""
 
-    async def run_task(self, description: str, requested_agents: list[str] | None = None) -> dict[str, Any]:
+    async def run_task(
+        self, description: str, requested_agents: list[str] | None = None
+    ) -> dict[str, Any]:
         task_id = str(uuid.uuid4())
         created_at = datetime.now(timezone.utc).isoformat()
         selected = requested_agents or route_by_keywords(description)
@@ -52,41 +95,85 @@ class AgentHub:
         if unknown:
             raise ValueError(f"Agentes desconocidos: {', '.join(unknown)}")
 
-        plan_raw = await self._ask(COORDINATOR_PROMPT,
-            f"Pedido del usuario:\n{description}\nAgentes disponibles: {', '.join(selected)}", json_mode=True)
+        plan_raw = await self._ask(
+            COORDINATOR_PROMPT,
+            f"Pedido del usuario:\n{description}\nAgentes disponibles: {', '.join(selected)}",
+            json_mode=True,
+        )
         try:
             plan = json.loads(plan_raw)
         except json.JSONDecodeError as exc:
             raise RuntimeError("El coordinador devolvió un plan JSON inválido.") from exc
 
-        planned = {item.get("agent"): item.get("task", description) for item in plan.get("tasks", [])}
+        planned = {
+            item.get("agent"): item.get("task", description)
+            for item in plan.get("tasks", [])
+        }
+
         async def execute(agent_id: str):
             agent = AGENTS[agent_id]
             task = planned.get(agent_id, description)
-            output = await self._ask(agent.system_prompt,
-                f"Proyecto: StructLab – Estructuras II.\nTarea asignada: {task}\nPedido original: {description}\nEntregá una propuesta concreta y verificable.")
-            return {"agent_id": agent_id, "agent_name": agent.name, "task": task, "output": output}
+            output = await self._ask(
+                agent.system_prompt,
+                f"Proyecto: StructLab – Estructuras II.\nTarea asignada: {task}\n"
+                f"Pedido original: {description}\n"
+                "Entregá una propuesta concreta y verificable.",
+            )
+            return {
+                "agent_id": agent_id,
+                "agent_name": agent.name,
+                "task": task,
+                "output": output,
+            }
 
         results = await asyncio.gather(*(execute(agent_id) for agent_id in selected))
-        qa_input = json.dumps({"pedido": description, "plan": plan, "entregas": results}, ensure_ascii=False)
-        qa_output = await self._ask(AGENTS["qa"].system_prompt,
-            "Auditá estas entregas. No supongas que el código fue ejecutado.\n" + qa_input)
+        qa_input = json.dumps(
+            {"pedido": description, "plan": plan, "entregas": results},
+            ensure_ascii=False,
+        )
+        qa_output = await self._ask(
+            AGENTS["qa"].system_prompt,
+            "Auditá estas entregas. No supongas que el código fue ejecutado.\n"
+            + qa_input,
+        )
         result = {
-            "task_id": task_id, "created_at": created_at, "status": "review_required",
-            "plan": plan, "agent_results": results, "qa_review": qa_output,
-            "integration_policy": "No se modificó GitHub ni se desplegó código. La integración requiere revisión y aprobación humana."
+            "task_id": task_id,
+            "created_at": created_at,
+            "status": "review_required",
+            "provider": self.provider,
+            "model": self.model,
+            "plan": plan,
+            "agent_results": results,
+            "qa_review": qa_output,
+            "integration_policy": (
+                "No se modificó GitHub ni se desplegó código. "
+                "La integración requiere revisión y aprobación humana."
+            ),
         }
         with self._connect() as db:
-            db.execute("INSERT INTO tasks VALUES (?, ?, ?, ?, ?)",
-                (task_id, created_at, description, result["status"], json.dumps(result, ensure_ascii=False)))
+            db.execute(
+                "INSERT INTO tasks VALUES (?, ?, ?, ?, ?)",
+                (
+                    task_id,
+                    created_at,
+                    description,
+                    result["status"],
+                    json.dumps(result, ensure_ascii=False),
+                ),
+            )
         return result
 
     def get_task(self, task_id: str) -> dict[str, Any] | None:
         with self._connect() as db:
-            row = db.execute("SELECT result_json FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            row = db.execute(
+                "SELECT result_json FROM tasks WHERE id = ?", (task_id,)
+            ).fetchone()
         return json.loads(row[0]) if row else None
 
     def list_tasks(self, limit: int = 20) -> list[dict[str, Any]]:
         with self._connect() as db:
-            rows = db.execute("SELECT result_json FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+            rows = db.execute(
+                "SELECT result_json FROM tasks ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
         return [json.loads(row[0]) for row in rows]
