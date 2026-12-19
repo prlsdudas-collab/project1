@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StructLab — Estructuras II</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#111c2e;--line:#263852;--txt:#e8f0fb;--muted:#9eb0c8;--cyan:#54d6d0;--blue:#78a9ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 500px at 80% -10%,#1d3554,transparent 60%),var(--bg);color:var(--txt);font:15px system-ui,Segoe UI,sans-serif}header{padding:28px max(22px,calc((100% - 1100px)/2));border-bottom:1px solid var(--line)}main{max-width:1100px;margin:28px auto;padding:0 20px}.tag{color:var(--cyan);font-weight:700;letter-spacing:.12em;font-size:12px}h1{margin:8px 0;font-size:clamp(30px,5vw,48px)}p{color:var(--muted);line-height:1.6}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}.card h2{font-size:17px;margin:0 0 8px}.pill{display:inline-block;color:var(--cyan);border:1px solid #286b72;border-radius:99px;padding:4px 9px;font-size:12px}a{color:var(--blue)}footer{max-width:1100px;margin:35px auto;padding:20px;color:var(--muted);border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<header><div class="tag">LABORATORIO DE INGENIERÍA ESTRUCTURAL</div><h1>StructLab</h1><p>De un enunciado a un modelo verificable: cálculo, explicación y visualización.</p><span class="pill">Prototipo en desarrollo · uso académico</span></header>
+<main>
+<h2>Módulos de cálculo</h2><section class="grid">
+<article class="card"><h2>Torsión</h2><p>Torsión circular elástica, giro, tensiones tangenciales y fundamentos de secciones de pared delgada.</p></article>
+<article class="card"><h2>Flexión</h2><p>Flexión recta, oblicua y compuesta; eje neutro y distribución de tensiones.</p></article>
+<article class="card"><h2>Estado tensional</h2><p>Transformación de tensiones, tensiones principales y círculo de Mohr.</p></article>
+<article class="card"><h2>Criterios de rotura</h2><p>Rankine, Tresca, von Mises y Mohr-Coulomb, con hipótesis y límites.</p></article>
+<article class="card"><h2>Geometría</h2><p>Secciones 2D, propiedades geométricas y representación 3D de barras y cargas.</p></article>
+<article class="card"><h2>Intercambio CAD/BIM</h2><p>DXF como primer formato de intercambio. Integración Robot/AutoCAD sujeta a pruebas de API y versión.</p></article>
+</section>
+<section class="card" style="margin-top:18px"><h2>Principio de trabajo</h2><p>StructLab no inventa cotas ni condiciones de apoyo. Primero interpreta los datos, después solicita confirmación y recién entonces calcula. Cada resultado deberá mostrar unidades, convención de signos, hipótesis, desarrollo y advertencias.</p><p><strong>Objetivo de integración:</strong> Autodesk Robot Structural Analysis Professional 2027 y AutoCAD 2027.</p><p>Estado y decisiones técnicas: <a href="./README.md">README</a> · <a href="./ARCHITECTURE.md">Arquitectura</a> · <a href="./ROADMAP.md">Roadmap</a></p></section>
+</main><footer>StructLab · Prototipo académico. No usar como única base para decisiones de diseño o construcción.</footer>
+</body></html>
