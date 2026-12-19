@@ -32,7 +32,7 @@ No asignes QA en tasks: QA revisará el conjunto al final. No inventes el estado
 
 def route_by_keywords(description: str) -> list[str]:
     text = description.lower()
-    tokens = set(re.findall(r"\\w+", text, flags=re.UNICODE))
+    tokens = set(re.findall(r"\w+", text, flags=re.UNICODE))
     groups = {
         "uiux": ("interfaz", "diseño", "pantalla", "visual", "navegación", "ux", "ui"),
         "engineering": ("cálculo", "calculo", "torsión", "torsion", "flexión", "flexion", "tensión", "tension", "estructura", "resistencia", "fórmula", "formula"),
