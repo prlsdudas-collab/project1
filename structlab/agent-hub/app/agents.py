@@ -50,8 +50,8 @@ def route_by_keywords(description: str) -> list[str]:
         "uiux": ("interfaz", "diseño", "pantalla", "visual", "navegación", "ux", "ui"),
         "engineering": ("cálculo", "calculo", "torsión", "torsion", "flexión", "flexion", "tensión", "tension", "estructura", "resistencia", "fórmula", "formula"),
         "backend": ("api", "backend", "base de datos", "programación", "servidor", "autenticación"),
-        "geometry": ("3d", "2d", "geometr", "sección", "perfil", "malla", "visor"),
         "autodesk": ("autocad", "robot", "dxf", "dwg", "autodesk", "rtd"),
+        "geometry": ("3d", "2d", "geometr", "sección", "perfil", "malla", "visor"),
     }
     selected = [agent for agent, words in groups.items() if any(word in tokens for word in words)]
     return selected or ["backend", "uiux"]
