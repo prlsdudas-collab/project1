@@ -6,17 +6,16 @@ from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 
 from .agents import AGENTS
+from .github_context import RepositoryContextError
 from .orchestrator import AgentHub, ConfigurationError
 
 app = FastAPI(
     title="StructLab Agent Hub",
-    version="0.1.0",
-    description="Coordinador de agentes de desarrollo para StructLab.",
+    version="0.2.0",
+    description="Coordinador de agentes de desarrollo para StructLab con lectura de GitHub.",
 )
 hub = AgentHub()
 
-# Declares the token header as an OpenAPI security scheme so Swagger UI
-# displays its Authorize button and sends the header on protected requests.
 structlab_token_header = APIKeyHeader(
     name="X-StructLab-Token",
     scheme_name="StructLabAdminToken",
@@ -62,7 +61,7 @@ def list_agents(_: None = Depends(require_token)):
 async def create_task(request: TaskRequest):
     try:
         return await hub.run_task(request.description, request.agents)
-    except ConfigurationError as exc:
+    except (ConfigurationError, RepositoryContextError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
