@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import re
 
 @dataclass(frozen=True)
 class Agent:
@@ -31,6 +32,7 @@ No asignes QA en tasks: QA revisará el conjunto al final. No inventes el estado
 
 def route_by_keywords(description: str) -> list[str]:
     text = description.lower()
+    tokens = set(re.findall(r"[^\\W_]+", text, flags=re.UNICODE))
     groups = {
         "uiux": ("interfaz", "diseño", "pantalla", "visual", "navegación", "ux", "ui"),
         "engineering": ("cálculo", "torsión", "flexión", "tensión", "estructura", "resistencia", "fórmula"),
@@ -38,5 +40,5 @@ def route_by_keywords(description: str) -> list[str]:
         "geometry": ("3d", "2d", "geometr", "sección", "perfil", "malla", "visor"),
         "autodesk": ("autocad", "robot", "dxf", "dwg", "autodesk", "rtd"),
     }
-    selected = sorted(agent for agent, words in groups.items() if any(word in text for word in words))
+    selected = sorted(agent for agent, words in groups.items() if any(word in tokens for word in words))
     return selected or ["backend", "uiux"]
