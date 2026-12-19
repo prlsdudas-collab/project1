@@ -36,9 +36,7 @@ class AgentHub:
             if key:
                 self.client = AsyncOpenAI(api_key=key)
         else:
-            raise ConfigurationError(
-                "AI_PROVIDER debe ser 'gemini' u 'openai'."
-            )
+            raise ConfigurationError("AI_PROVIDER debe ser 'gemini' u 'openai'.")
 
         self._init_db()
 
@@ -55,49 +53,40 @@ class AgentHub:
     async def _ask(self, system: str, prompt: str, json_mode: bool = False) -> str:
         if self.client is None:
             variable = "GEMINI_API_KEY" if self.provider == "gemini" else "OPENAI_API_KEY"
-            raise ConfigurationError(
-                f"Falta {variable}. Configurá la clave del proveedor en Render."
-            )
+            raise ConfigurationError(f"Falta {variable}. Configurá la clave del proveedor en Render.")
 
         if self.provider == "gemini":
-            config: dict[str, Any] = {
-                "system_instruction": system,
-                "temperature": 0.3,
-            }
+            config: dict[str, Any] = {"system_instruction": system, "temperature": 0.3}
             if json_mode:
                 config["response_mime_type"] = "application/json"
             response = await self.client.aio.models.generate_content(
-                model=self.model,
-                contents=prompt,
+                model=self.model, contents=prompt,
                 config=types.GenerateContentConfig(**config),
             )
             return response.text or ""
 
         kwargs: dict[str, Any] = {
             "model": self.model,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": prompt},
-            ],
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         }
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
         response = await self.client.chat.completions.create(**kwargs)
         return response.choices[0].message.content or ""
 
-    async def run_task(
-        self, description: str, requested_agents: list[str] | None = None
-    ) -> dict[str, Any]:
+    async def run_task(self, description: str, requested_agents: list[str] | None = None) -> dict[str, Any]:
         task_id = str(uuid.uuid4())
         created_at = datetime.now(timezone.utc).isoformat()
-        selected = requested_agents or route_by_keywords(description)
+        selected = requested_agents if requested_agents is not None else route_by_keywords(description)
         unknown = sorted(set(selected) - (set(AGENTS) - {"qa"}))
         if unknown:
             raise ValueError(f"Agentes desconocidos: {', '.join(unknown)}")
+        if not selected:
+            raise ValueError("Debés seleccionar al menos un agente especialista.")
 
         plan_raw = await self._ask(
             COORDINATOR_PROMPT,
-            f"Pedido del usuario:\n{description}\nAgentes disponibles: {', '.join(selected)}",
+            f"Pedido del usuario:\n{description}\nAgentes disponibles (asigná una tarea a cada uno): {', '.join(selected)}",
             json_mode=True,
         )
         try:
@@ -108,33 +97,34 @@ class AgentHub:
         planned = {
             item.get("agent"): item.get("task", description)
             for item in plan.get("tasks", [])
+            if isinstance(item, dict) and item.get("agent") in selected
         }
+        for agent_id in selected:
+            if not planned.get(agent_id):
+                planned[agent_id] = (
+                    f"{AGENTS[agent_id].mission}. Analizá el pedido original desde tu especialidad "
+                    "y detallá propuesta, archivos afectados, validaciones y riesgos."
+                )
+        plan["tasks"] = [{"agent": agent_id, "task": planned[agent_id]} for agent_id in selected]
 
         async def execute(agent_id: str):
             agent = AGENTS[agent_id]
-            task = planned.get(agent_id, description)
+            task = planned[agent_id]
             output = await self._ask(
                 agent.system_prompt,
                 f"Proyecto: StructLab – Estructuras II.\nTarea asignada: {task}\n"
                 f"Pedido original: {description}\n"
-                "Entregá una propuesta concreta y verificable.",
+                "Entregá una propuesta concreta y verificable. Si no tenés evidencia "
+                "del repositorio o de una ejecución, declaralo explícitamente.",
             )
-            return {
-                "agent_id": agent_id,
-                "agent_name": agent.name,
-                "task": task,
-                "output": output,
-            }
+            return {"agent_id": agent_id, "agent_name": agent.name, "task": task, "output": output}
 
         results = await asyncio.gather(*(execute(agent_id) for agent_id in selected))
-        qa_input = json.dumps(
-            {"pedido": description, "plan": plan, "entregas": results},
-            ensure_ascii=False,
-        )
+        qa_input = json.dumps({"pedido": description, "plan": plan, "entregas": results}, ensure_ascii=False)
         qa_output = await self._ask(
             AGENTS["qa"].system_prompt,
-            "Auditá estas entregas. No supongas que el código fue ejecutado.\n"
-            + qa_input,
+            "Auditá las entregas de TODOS los especialistas. Buscá contradicciones entre disciplinas "
+            "y priorizá riesgos. No supongas que el código fue ejecutado.\n" + qa_input,
         )
         result = {
             "task_id": task_id,
@@ -142,38 +132,24 @@ class AgentHub:
             "status": "review_required",
             "provider": self.provider,
             "model": self.model,
+            "selected_agents": selected,
             "plan": plan,
             "agent_results": results,
             "qa_review": qa_output,
-            "integration_policy": (
-                "No se modificó GitHub ni se desplegó código. "
-                "La integración requiere revisión y aprobación humana."
-            ),
+            "integration_policy": "No se modificó GitHub ni se desplegó código. La integración requiere revisión y aprobación humana.",
         }
         with self._connect() as db:
-            db.execute(
-                "INSERT INTO tasks VALUES (?, ?, ?, ?, ?)",
-                (
-                    task_id,
-                    created_at,
-                    description,
-                    result["status"],
-                    json.dumps(result, ensure_ascii=False),
-                ),
-            )
+            db.execute("INSERT INTO tasks VALUES (?, ?, ?, ?, ?)", (
+                task_id, created_at, description, result["status"], json.dumps(result, ensure_ascii=False),
+            ))
         return result
 
     def get_task(self, task_id: str) -> dict[str, Any] | None:
         with self._connect() as db:
-            row = db.execute(
-                "SELECT result_json FROM tasks WHERE id = ?", (task_id,)
-            ).fetchone()
+            row = db.execute("SELECT result_json FROM tasks WHERE id = ?", (task_id,)).fetchone()
         return json.loads(row[0]) if row else None
 
     def list_tasks(self, limit: int = 20) -> list[dict[str, Any]]:
         with self._connect() as db:
-            rows = db.execute(
-                "SELECT result_json FROM tasks ORDER BY created_at DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
+            rows = db.execute("SELECT result_json FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
         return [json.loads(row[0]) for row in rows]
