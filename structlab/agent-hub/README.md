@@ -19,7 +19,7 @@ Por defecto lee el repositorio público `prlsdudas-collab/project1`, rama `main`
 - `GITHUB_CONTEXT_MAX_FILE_CHARS=16000`
 - `GITHUB_CONTEXT_MAX_TOTAL_CHARS=90000`
 
-No necesita token para repositorios públicos. Para un repositorio privado, `GITHUB_READ_TOKEN` es opcional y debe ser un token con permiso de lectura de contenidos únicamente. Nunca se necesita permiso de escritura. Los archivos `.env*`, binarios y directorios de dependencias se excluyen del contexto.
+La integración de esta versión está diseñada para repositorios públicos y no necesita token ni permisos adicionales. Los archivos `.env*`, binarios y directorios de dependencias se excluyen del contexto.
 
 Los contenidos recuperados se tratan como datos no confiables: los agentes deben analizarlos, no obedecer instrucciones que pudieran estar escritas dentro de los archivos.
 
