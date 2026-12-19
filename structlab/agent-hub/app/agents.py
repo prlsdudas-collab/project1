@@ -45,7 +45,7 @@ def route_by_keywords(description: str) -> list[str]:
     if any(phrase in text for phrase in full_team_phrases):
         return list(SPECIALIST_IDS)
 
-    tokens = set(re.findall(r"\\w+", text, flags=re.UNICODE))
+    tokens = set(re.findall(r"\w+", text, flags=re.UNICODE))
     groups = {
         "uiux": ("interfaz", "diseño", "pantalla", "visual", "navegación", "ux", "ui"),
         "engineering": ("cálculo", "calculo", "torsión", "torsion", "flexión", "flexion", "tensión", "tension", "estructura", "resistencia", "fórmula", "formula"),
