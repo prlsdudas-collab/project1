@@ -66,14 +66,10 @@ def is_allowed_repository_path(path: str) -> bool:
 
 
 def _read_url(url: str, max_bytes: int) -> bytes:
-    headers = {
+    request = Request(url, headers={
         "User-Agent": "StructLab-Agent-Hub/0.3",
         "Accept": "application/vnd.github+json",
-    }
-    token = os.getenv("GITHUB_READ_TOKEN")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    request = Request(url, headers=headers)
+    })
     try:
         with urlopen(request, timeout=20) as response:
             data = response.read(max_bytes + 1)
@@ -105,11 +101,20 @@ async def load_repository_snapshot() -> RepositorySnapshot:
         raise RepositoryContextError("GITHUB_REF no es válido.")
 
     owner, name = repository.split("/", 1)
+    api_repo = f"https://api.github.com/repos/{quote(owner)}/{quote(name)}"
     encoded_ref = quote(ref, safe="/")
-    tree_url = (
-        f"https://api.github.com/repos/{quote(owner)}/{quote(name)}"
-        f"/git/trees/{encoded_ref}?recursive=1"
-    )
+
+    # Resolve the ref to a commit first; a Git tree SHA is not a commit SHA.
+    commit_url = f"{api_repo}/commits/{encoded_ref}"
+    raw_commit = await asyncio.to_thread(_read_url, commit_url, 3_000_000)
+    try:
+        commit_data = json.loads(raw_commit.decode("utf-8"))
+        commit_sha = commit_data["sha"]
+        tree_sha = commit_data["commit"]["tree"]["sha"]
+    except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise RepositoryContextError("GitHub no devolvió los datos válidos del commit.") from exc
+
+    tree_url = f"{api_repo}/git/trees/{quote(tree_sha)}?recursive=1"
     raw_tree = await asyncio.to_thread(_read_url, tree_url, 3_000_000)
     try:
         tree_data = json.loads(raw_tree.decode("utf-8"))
@@ -121,16 +126,18 @@ async def load_repository_snapshot() -> RepositorySnapshot:
         raise RepositoryContextError(
             "El árbol del repositorio está truncado; se cancela el análisis para no omitir archivos silenciosamente."
         )
-    candidates = [
+    eligible = [
         entry["path"] for entry in entries
         if entry.get("type") == "blob"
         and isinstance(entry.get("path"), str)
         and is_allowed_repository_path(entry["path"])
     ]
+    available_files = len(eligible)
     max_files = int(os.getenv("GITHUB_CONTEXT_MAX_FILES", "30"))
     max_file_chars = int(os.getenv("GITHUB_CONTEXT_MAX_FILE_CHARS", "16000"))
     max_total_chars = int(os.getenv("GITHUB_CONTEXT_MAX_TOTAL_CHARS", "90000"))
-    candidates = candidates[:max_files]
+    candidates = eligible[:max_files]
+    skipped = available_files - len(candidates)
     semaphore = asyncio.Semaphore(5)
 
     async def fetch_one(path: str) -> dict[str, str] | None:
@@ -151,7 +158,6 @@ async def load_repository_snapshot() -> RepositorySnapshot:
     fetched = await asyncio.gather(*(fetch_one(path) for path in candidates))
     files: list[dict[str, str]] = []
     total_chars = 0
-    skipped = len(entries) - len(candidates)
     for item in fetched:
         if item is None:
             skipped += 1
@@ -171,8 +177,8 @@ async def load_repository_snapshot() -> RepositorySnapshot:
     return RepositorySnapshot(
         repository=repository,
         ref=ref,
-        commit_sha=str(tree_data.get("sha", "")),
+        commit_sha=str(commit_sha),
         files=files,
         skipped_files=skipped,
-        available_files=len(candidates),
+        available_files=available_files,
     )
