@@ -86,7 +86,7 @@ class AgentHub:
 
         plan_raw = await self._ask(
             COORDINATOR_PROMPT,
-            f"Pedido del usuario:\\n{description}\\nAgentes disponibles (asigná una tarea a cada uno): {', '.join(selected)}",
+            f"Pedido del usuario:\n{description}\nAgentes disponibles (asigná una tarea a cada uno): {', '.join(selected)}",
             json_mode=True,
         )
         try:
@@ -112,8 +112,8 @@ class AgentHub:
             task = planned[agent_id]
             output = await self._ask(
                 agent.system_prompt,
-                f"Proyecto: StructLab – Estructuras II.\\nTarea asignada: {task}\\n"
-                f"Pedido original: {description}\\n"
+                f"Proyecto: StructLab – Estructuras II.\nTarea asignada: {task}\n"
+                f"Pedido original: {description}\n"
                 "Entregá una propuesta concreta y verificable. Si no tenés evidencia "
                 "del repositorio o de una ejecución, declaralo explícitamente.",
             )
@@ -124,7 +124,7 @@ class AgentHub:
         qa_output = await self._ask(
             AGENTS["qa"].system_prompt,
             "Auditá las entregas de TODOS los especialistas. Buscá contradicciones entre disciplinas "
-            "y priorizá riesgos. No supongas que el código fue ejecutado.\\n" + qa_input,
+            "y priorizá riesgos. No supongas que el código fue ejecutado.\n" + qa_input,
         )
         result = {
             "task_id": task_id,
